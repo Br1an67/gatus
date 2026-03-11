@@ -70,7 +70,8 @@ type Config struct {
 	// IAPConfig is the Google Cloud Identity-Aware-Proxy configuration used for the client. (e.g. audience)
 	IAPConfig *IAPConfig `yaml:"identity-aware-proxy,omitempty"`
 
-	// Network (ip, ip4 or ip6) for the ICMP client
+	// Network (ip, ip4 or ip6) specifies the network type for DNS resolution.
+	// Use "ip4" to force IPv4, "ip6" to force IPv6, or "ip" (default) for both.
 	Network string `yaml:"network"`
 
 	// TLS configuration (optional)
@@ -188,6 +189,19 @@ func (c *Config) HasTLSConfig() bool {
 	return c.TLS != nil && len(c.TLS.CertificateFile) > 0 && len(c.TLS.PrivateKeyFile) > 0
 }
 
+// getDialNetwork returns the network type to use for dialing based on the configured Network value.
+// It converts "ip4" to "tcp4" and "ip6" to "tcp6" for proper DNS resolution.
+func (c *Config) getDialNetwork(network string) string {
+	switch c.Network {
+	case "ip4":
+		return "tcp4"
+	case "ip6":
+		return "tcp6"
+	default:
+		return network
+	}
+}
+
 // isValid() returns true if the IAP configuration is valid
 func (c *IAPConfig) isValid() bool {
 	return len(c.Audience) > 0
@@ -261,8 +275,14 @@ func (c *Config) getHTTPClient() *http.Client {
 					},
 				}
 				c.httpClient.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-					return dialer.DialContext(ctx, network, addr)
+					return dialer.DialContext(ctx, c.getDialNetwork(network), addr)
 				}
+			}
+		} else if c.ResolvedTunnel == nil && c.Network != "" && c.Network != "ip" {
+			// Set custom dialer to force IPv4 or IPv6 resolution
+			c.httpClient.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				dialer := &net.Dialer{}
+				return dialer.DialContext(ctx, c.getDialNetwork(network), addr)
 			}
 		}
 		if c.HasOAuth2Config() && c.HasIAPConfig() {

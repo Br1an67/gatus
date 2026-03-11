@@ -107,6 +107,77 @@ func TestConfig_getHTTPClient_withCustomProxyURL(t *testing.T) {
 	}
 }
 
+func TestConfig_getDialNetwork(t *testing.T) {
+	tests := []struct {
+		name           string
+		network        string
+		inputNetwork   string
+		expectedOutput string
+	}{
+		{
+			name:           "default-ip",
+			network:        "ip",
+			inputNetwork:   "tcp",
+			expectedOutput: "tcp",
+		},
+		{
+			name:           "force-ipv4",
+			network:        "ip4",
+			inputNetwork:   "tcp",
+			expectedOutput: "tcp4",
+		},
+		{
+			name:           "force-ipv6",
+			network:        "ip6",
+			inputNetwork:   "tcp",
+			expectedOutput: "tcp6",
+		},
+		{
+			name:           "empty-network-defaults-to-input",
+			network:        "",
+			inputNetwork:   "tcp",
+			expectedOutput: "tcp",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &Config{Network: tt.network}
+			result := cfg.getDialNetwork(tt.inputNetwork)
+			if result != tt.expectedOutput {
+				t.Errorf("getDialNetwork(%q) = %q, want %q", tt.inputNetwork, result, tt.expectedOutput)
+			}
+		})
+	}
+}
+
+func TestConfig_getHTTPClient_withNetwork(t *testing.T) {
+	// Test that setting Network to ip4 or ip6 creates a custom dialer
+	ipv4Config := &Config{Network: "ip4"}
+	ipv4Config.ValidateAndSetDefaults()
+	ipv4Client := ipv4Config.getHTTPClient()
+	transport := ipv4Client.Transport.(*http.Transport)
+	if transport.DialContext == nil {
+		t.Error("expected Config.Network set to ip4 to cause the HTTP client to have a custom DialContext")
+	}
+
+	ipv6Config := &Config{Network: "ip6"}
+	ipv6Config.ValidateAndSetDefaults()
+	ipv6Client := ipv6Config.getHTTPClient()
+	transport = ipv6Client.Transport.(*http.Transport)
+	if transport.DialContext == nil {
+		t.Error("expected Config.Network set to ip6 to cause the HTTP client to have a custom DialContext")
+	}
+
+	// Test that default Network (ip) doesn't set a custom dialer
+	defaultConfig := &Config{Network: "ip"}
+	defaultConfig.ValidateAndSetDefaults()
+	defaultClient := defaultConfig.getHTTPClient()
+	transport = defaultClient.Transport.(*http.Transport)
+	if transport.DialContext != nil {
+		t.Error("expected Config.Network set to ip (default) to not set a custom DialContext")
+	}
+}
+
 func TestConfig_TlsIsValid(t *testing.T) {
 	tests := []struct {
 		name        string
